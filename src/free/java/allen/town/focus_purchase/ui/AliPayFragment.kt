@@ -3,17 +3,15 @@ package allen.town.focus_purchase.ui
 import allen.town.core.service.AliPayService
 import allen.town.core.service.GooglePayService
 import allen.town.core.service.PayService
-import allen.town.focus_purchase.alipay.AliPayEntry
-import allen.town.focus_purchase.alipay.AliPayServiceWrap.tradeWithHBService
 import allen.town.focus_common.util.EntityDateUtils
 import allen.town.focus_common.util.PackageUtils
 import allen.town.focus_common.util.Timber
-import allen.town.focus_common.views.AccentMaterialDialog
 import allen.town.focus_purchase.MyBaseApp
 import allen.town.focus_purchase.R
+import allen.town.focus_purchase.alipay.AliPayEntry
+import allen.town.focus_purchase.alipay.AliPayServiceWrap.tradeWithHBService
 import allen.town.focus_purchase.data.db.table.GooglePlayInAppTable
 import allen.town.focus_purchase.iap.SupporterException
-import android.app.Dialog
 import android.content.Context
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
@@ -24,9 +22,10 @@ import android.os.Build
 import android.os.Bundle
 import android.text.TextUtils
 import android.view.LayoutInflater
+import android.view.View
 import android.view.ViewGroup
 import android.widget.ImageView
-import androidx.appcompat.app.AppCompatDialogFragment
+import androidx.fragment.app.Fragment
 import androidx.fragment.app.FragmentManager
 import com.alipay.api.AlipayResponse
 import com.alipay.api.internal.util.ZxingUtils
@@ -37,38 +36,34 @@ import com.alipay.demo.trade.model.TradeStatus
 import com.alipay.demo.trade.model.builder.AlipayTradePrecreateRequestBuilder
 import com.alipay.demo.trade.model.builder.AlipayTradeQueryRequestBuilder
 import com.alipay.demo.trade.utils.Utils
+import com.wyjson.router.GoRouter
 import rx.Observable
 import rx.Subscriber
 import rx.android.schedulers.AndroidSchedulers
 import rx.schedulers.Schedulers
-import java.util.*
-import com.wyjson.router.GoRouter
+import java.util.Date
 
 class AliPayFragment(val aliPayEntry: AliPayEntry, val subscriber: Subscriber<in Boolean>) :
-    AppCompatDialogFragment() {
+    Fragment() {
 
     var qrIv: ImageView? = null
 
-    override fun onCreateDialog(savedInstanceState: Bundle?): Dialog {
-        val rootView =
-            LayoutInflater.from(activity).inflate(R.layout.activity_alipay, null as ViewGroup?)
+    override fun onCreateView(
+        inflater: LayoutInflater,
+        container: ViewGroup?,
+        savedInstanceState: Bundle?
+    ): View {
+        val rootView = inflater.inflate(R.layout.activity_alipay, container, false)
         qrIv = rootView.findViewById(R.id.qr)
         tradePrecreate(aliPayEntry)
-        val dialog =
-            AccentMaterialDialog(
-                requireContext(),
-                allen.town.focus_common.R.style.MaterialAlertDialogTheme
-            ).setTitle(allen.town.focus_common.R.string.purchase).setView(rootView)
-                .create()
-        dialog.setCanceledOnTouchOutside(false)
-        //没有这行reader显示底部textview提示不全
-        dialog.window?.setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
-        return dialog
+        return rootView
     }
 
-
     fun showIt(fragmentManager: FragmentManager) {
-        show(fragmentManager, "")
+        fragmentManager.beginTransaction()
+            .replace(android.R.id.content, this)
+            .addToBackStack(null)
+            .commit()
     }
 
     // 简单打印应答
@@ -213,8 +208,7 @@ class AliPayFragment(val aliPayEntry: AliPayEntry, val subscriber: Subscriber<in
                                             GoRouter.getInstance().getService(PayService::class.java)!!.setRemoveAdPurchase(true)
                                             MyBaseApp.getDb(requireContext()).googlePlayInAppPurchase
                                                 .update(GooglePlayInAppTable.TYPE_REMOVE_ADS, response?.tradeNo)
-                                            //这里用dismiss偶尔会抛异常,Can not perform this action after onSaveInstanceState，但是捕获异常也没问题，因为后续逻辑走完了,用dismissAllowingStateLoss正常
-                                            activity?.runOnUiThread { dismissAllowingStateLoss() }
+                                            activity?.runOnUiThread { parentFragmentManager.popBackStack() }
                                             subscriber.onNext(true)
                                             subscriber.onCompleted()
                                             return@subscribe
@@ -225,23 +219,22 @@ class AliPayFragment(val aliPayEntry: AliPayEntry, val subscriber: Subscriber<in
                                         //这里存数据库时用支付宝订单id而不是商户订单号,因为支付宝订单号复制更方便
                                         MyBaseApp.getDb(requireContext()).alipayPurchase()
                                             .update(expiredTime, response?.tradeNo)
-                                        //这里用dismiss偶尔会抛异常,Can not perform this action after onSaveInstanceState，但是捕获异常也没问题，因为后续逻辑走完了,用dismissAllowingStateLoss正常
-                                        activity?.runOnUiThread { dismissAllowingStateLoss() }
+                                        activity?.runOnUiThread { parentFragmentManager.popBackStack() }
                                         subscriber.onNext(true)
                                         subscriber.onCompleted()
                                     }
                                     TradeStatus.FAILED -> {
-                                        activity?.runOnUiThread { dismissAllowingStateLoss() }
+                                        activity?.runOnUiThread { parentFragmentManager.popBackStack() }
                                         Timber.e("查询返回该订单支付失败或被关闭!!!")
                                         subscriber.onError(SupporterException("查询返回该订单支付失败或被关闭!!!"))
                                     }
                                     TradeStatus.UNKNOWN -> {
-                                        activity?.runOnUiThread { dismissAllowingStateLoss() }
+                                        activity?.runOnUiThread { parentFragmentManager.popBackStack() }
                                         Timber.e("系统异常，预下单状态未知!!!")
                                         subscriber.onError(SupporterException("系统异常，预下单状态未知!!!"))
                                     }
                                     else -> {
-                                        activity?.runOnUiThread { dismissAllowingStateLoss() }
+                                        activity?.runOnUiThread { parentFragmentManager.popBackStack() }
                                         Timber.e("不支持的交易状态，交易返回异常!!!")
                                         subscriber.onError(SupporterException("不支持的交易状态，交易返回异常!!!"))
                                     }
