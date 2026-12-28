@@ -16,11 +16,11 @@
 package allen.town.focus_purchase.iap
 
 import allen.town.core.service.GooglePayService
+import allen.town.focus_common.util.Timber
+import allen.town.focus_purchase.MyBaseApp
 import allen.town.focus_purchase.iap.BillingRepository.SubSku.CONSUMABLE_SKUS
 import allen.town.focus_purchase.iap.BillingRepository.SubSku.INAPP_SKUS
 import allen.town.focus_purchase.iap.BillingRepository.SubSku.SUBS_SKUS
-import allen.town.focus_common.util.Timber
-import allen.town.focus_purchase.MyBaseApp
 import allen.town.focus_purchase.iap.util.IabResult
 import android.app.Activity
 import android.app.Application
@@ -28,11 +28,26 @@ import android.content.Context
 import android.util.Log
 import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.ViewModel
-import com.android.billingclient.api.*
+import com.android.billingclient.api.AcknowledgePurchaseParams
+import com.android.billingclient.api.BillingClient
+import com.android.billingclient.api.BillingClientStateListener
+import com.android.billingclient.api.BillingFlowParams
+import com.android.billingclient.api.BillingResult
+import com.android.billingclient.api.ConsumeParams
+import com.android.billingclient.api.PendingPurchasesParams
+import com.android.billingclient.api.ProductDetails
+import com.android.billingclient.api.Purchase
+import com.android.billingclient.api.PurchasesResponseListener
+import com.android.billingclient.api.PurchasesUpdatedListener
+import com.android.billingclient.api.QueryProductDetailsParams
+import com.android.billingclient.api.QueryProductDetailsResult
+import com.android.billingclient.api.QueryPurchasesParams
 import com.wyjson.router.GoRouter
-import kotlinx.coroutines.*
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
 import rx.Subscriber
-import java.util.*
 
 /**
  *
@@ -336,6 +351,9 @@ class BillingRepository :
      */
     private var playStoreBillingClient: BillingClient
 
+    /** PBL 9 移除 SkuDetails 后，购买流程需要传入从 queryProductDetailsAsync 获取的 ProductDetails 实例。 */
+    private val productDetailsCache = mutableMapOf<String, ProductDetails>()
+
     // Context we were passed during initialization
     var mContext: Context? = null
         get() = field
@@ -345,7 +363,10 @@ class BillingRepository :
     constructor(ctx: Context) {
         mContext = ctx.applicationContext
         playStoreBillingClient = BillingClient.newBuilder(ctx)
-            .enablePendingPurchases() // required or app will crash
+            .enablePendingPurchases(
+                PendingPurchasesParams.newBuilder().enableOneTimeProducts().build()
+            )
+            .enableAutoServiceReconnection()
             .setListener(this).build()
         Log.d(LOG_TAG, "IAB helper created")
     }
@@ -388,16 +409,16 @@ class BillingRepository :
 
 
     fun querySubSkuDetailsAsync(subscriber: Subscriber<in MutableList<SkuDetails>>) {
-        querySkuDetailsAsync(BillingClient.SkuType.SUBS, SUBS_SKUS, subscriber)
+        queryProductDetailsAsync(BillingClient.ProductType.SUBS, SUBS_SKUS, subscriber)
     }
 
     fun queryInAppSkuDetailsAsync(subscriber: Subscriber<in MutableList<SkuDetails>>) {
-        querySkuDetailsAsync(BillingClient.SkuType.INAPP, INAPP_SKUS, subscriber)
+        queryProductDetailsAsync(BillingClient.ProductType.INAPP, INAPP_SKUS, subscriber)
     }
 
     /**
      * This is the callback for when connection to the Play [BillingClient] has been successfully
-     * established. It might make sense to get [SkuDetails] and [Purchases][Purchase] at this point.
+     * established. It might make sense to get [ProductDetails] and [Purchases][Purchase] at this point.
      */
     override fun onBillingSetupFinished(billingResult: BillingResult) {
         when (billingResult.responseCode) {
@@ -440,8 +461,8 @@ class BillingRepository :
      *   been called.
      **/
     override fun onBillingServiceDisconnected() {
+        // enableAutoServiceReconnection() 已启用，结算库会自动重连，此处仅记录日志
         Log.d(LOG_TAG, "onBillingServiceDisconnected")
-        connectToPlayBillingService()
     }
 
     /**
@@ -486,13 +507,6 @@ class BillingRepository :
 
     }
 
-    fun querySubPurchasesHistorySync(purchasesResponseListener: PurchaseHistoryResponseListener) {
-        playStoreBillingClient.queryPurchaseHistoryAsync(
-            QueryPurchaseHistoryParams.newBuilder().setProductType(BillingClient.ProductType.SUBS).build(),
-            purchasesResponseListener
-        )
-    }
-
     fun querySubPurchasesSync(purchasesResponseListener: PurchasesResponseListener) {
         playStoreBillingClient.queryPurchasesAsync(
             QueryPurchasesParams.newBuilder().setProductType(BillingClient.ProductType.SUBS).build(),
@@ -520,13 +534,13 @@ class BillingRepository :
                         Timber.e("Signature inValid")
                     }
                 } else if (purchase.purchaseState == Purchase.PurchaseState.PENDING) {
-                    Log.d(LOG_TAG, "Received a pending purchase of SKU: ${purchase.skus[0]}")
+                    Log.d(LOG_TAG, "Received a pending purchase of SKU: ${purchase.products[0]}")
                     // handle pending purchases, e.g. confirm with users about the pending
                     // purchases, prompt them to complete it, etc.
                 }
             }
             val (consumables, nonConsumables) = validPurchases.partition {
-                SubSku.CONSUMABLE_SKUS.contains(it.skus[0])
+                SubSku.CONSUMABLE_SKUS.contains(it.products[0])
             }
             Log.d(LOG_TAG, "processPurchases consumables content $consumables")
             Log.d(LOG_TAG, "processPurchases non-consumables content $nonConsumables")
@@ -544,8 +558,8 @@ class BillingRepository :
 
     /**
      * Recall that Google Play Billing only supports two SKU types:
-     * [in-app products][BillingClient.SkuType.INAPP] and
-     * [subscriptions][BillingClient.SkuType.SUBS]. In-app products are actual items that a
+     * [in-app products][BillingClient.ProductType.INAPP] and
+     * [subscriptions][BillingClient.ProductType.SUBS]. In-app products are actual items that a
      * user can buy, such as a house or food; subscriptions refer to services that a user must
      * pay for regularly, such as auto-insurance. Subscriptions are not consumable.
      *
@@ -671,27 +685,48 @@ class BillingRepository :
     }
 
     /**
-     * Presumably a set of SKUs has been defined on the Google Play Developer Console. This
-     * method is for requesting a (improper) subset of those SKUs. Hence, the method accepts a list
-     * of product IDs and returns the matching list of SkuDetails.
-     *
-     * The result is passed to [onSkuDetailsResponse]
+     * PBL 9 使用 [QueryProductDetailsParams] 查询商品详情，回调返回 [QueryProductDetailsResult]。
      */
-    private fun querySkuDetailsAsync(
-        @BillingClient.SkuType skuType: String,
-        skuList: List<String>, subscriber: Subscriber<in MutableList<SkuDetails>>
+    private fun queryProductDetailsInternal(
+        @BillingClient.ProductType productType: String,
+        productIds: List<String>,
+        callback: (BillingResult, QueryProductDetailsResult) -> Unit
     ) {
+        if (productIds.isEmpty()) return
+        val params = QueryProductDetailsParams.newBuilder()
+            .setProductList(productIds.map { productId ->
+                QueryProductDetailsParams.Product.newBuilder()
+                    .setProductId(productId)
+                    .setProductType(productType)
+                    .build()
+            })
+            .build()
+        Log.d(LOG_TAG, "queryProductDetailsAsync for $productType")
+        playStoreBillingClient.queryProductDetailsAsync(params) { billingResult, result ->
+            if (billingResult.responseCode == BillingClient.BillingResponseCode.OK) {
+                result.productDetailsList.forEach { productDetailsCache[it.productId] = it }
+            }
+            callback(billingResult, result)
+        }
+    }
 
-        val params = SkuDetailsParams.newBuilder().setSkusList(skuList).setType(skuType).build()
-        Log.d(LOG_TAG, "querySkuDetailsAsync for $skuType")
-        playStoreBillingClient.querySkuDetailsAsync(params) { billingResult, skuDetailsList ->
+    /**
+     * Presumably a set of product IDs has been defined on the Google Play Developer Console.
+     * Returns the matching list of [SkuDetails] converted from [ProductDetails].
+     */
+    private fun queryProductDetailsAsync(
+        @BillingClient.ProductType productType: String,
+        productIds: List<String>,
+        subscriber: Subscriber<in MutableList<SkuDetails>>
+    ) {
+        queryProductDetailsInternal(productType, productIds) { billingResult, result ->
             when (billingResult.responseCode) {
                 BillingClient.BillingResponseCode.OK -> {
-                    if (skuDetailsList.orEmpty().isNotEmpty()) {
-                        skuDetailsList?.forEach {
-                            MyBaseApp.getDb(mContext!!).googlePlaySkuDetails.update(it)
-                        }
-                    }
+                    val skuDetailsList = result.productDetailsList.map { productDetails ->
+                        val skuDetails = SkuDetails.from(productDetails)
+                        MyBaseApp.getDb(mContext!!).googlePlaySkuDetails.update(skuDetails)
+                        skuDetails
+                    }.toMutableList()
                     subscriber.onNext(skuDetailsList)
                 }
                 else -> {
@@ -712,21 +747,91 @@ class BillingRepository :
         activity: FragmentActivity,
         sku: String,
         purchaseFinishedListener: OnIabPurchaseFinishedListener?
-    ) =
-        launchBillingFlow(
-            activity, SkuDetails(
-                MyBaseApp.getDb(mContext!!).googlePlaySkuDetails.getSkuOriginalJson(sku)
-                    ?: ""
-            ), purchaseFinishedListener
-        )
+    ) {
+        this.mPurchaseListener = purchaseFinishedListener
+        val cached = productDetailsCache[sku]
+        if (cached != null) {
+            launchBillingFlowWithProductDetails(activity, cached, purchaseFinishedListener)
+            return
+        }
+        val productType = when (sku) {
+            in SUBS_SKUS -> BillingClient.ProductType.SUBS
+            in INAPP_SKUS, in CONSUMABLE_SKUS -> BillingClient.ProductType.INAPP
+            else -> {
+                purchaseFinishedListener?.onIabPurchaseFinished(
+                    IabResult(
+                        BillingClient.BillingResponseCode.DEVELOPER_ERROR,
+                        "Unknown sku: $sku"
+                    ),
+                    null
+                )
+                return
+            }
+        }
+        queryProductDetailsInternal(productType, listOf(sku)) { billingResult, result ->
+            val productDetails = result.productDetailsList.firstOrNull()
+                ?: productDetailsCache[sku]
+            if (billingResult.responseCode == BillingClient.BillingResponseCode.OK && productDetails != null) {
+                launchBillingFlowWithProductDetails(
+                    activity,
+                    productDetails,
+                    purchaseFinishedListener
+                )
+            } else {
+                Log.e(
+                    LOG_TAG,
+                    "Failed to load product details for $sku: ${billingResult.debugMessage}"
+                )
+                purchaseFinishedListener?.onIabPurchaseFinished(
+                    IabResult(
+                        billingResult.responseCode,
+                        "Failed to load product details for $sku"
+                    ),
+                    null
+                )
+            }
+        }
+    }
 
     fun launchBillingFlow(
         activity: FragmentActivity, skuDetails: SkuDetails, purchaseFinishedListener:
         OnIabPurchaseFinishedListener?
     ) {
-        val purchaseParams = BillingFlowParams.newBuilder().setSkuDetails(skuDetails)
-            .build()
         this.mPurchaseListener = purchaseFinishedListener
+        val productDetails = skuDetails.productDetails ?: productDetailsCache[skuDetails.sku]
+        if (productDetails != null) {
+            launchBillingFlowWithProductDetails(activity, productDetails, purchaseFinishedListener)
+        } else {
+            launchBillingFlow(activity, skuDetails.sku, purchaseFinishedListener)
+        }
+    }
+
+    private fun launchBillingFlowWithProductDetails(
+        activity: FragmentActivity,
+        productDetails: ProductDetails,
+        purchaseFinishedListener: OnIabPurchaseFinishedListener?
+    ) {
+        val productDetailsParamsBuilder = BillingFlowParams.ProductDetailsParams.newBuilder()
+            .setProductDetails(productDetails)
+        if (BillingClient.ProductType.SUBS == productDetails.productType) {
+            val offers = productDetails.subscriptionOfferDetails.orEmpty()
+            val offerToken =
+                (offers.firstOrNull { it.offerId == null } ?: offers.firstOrNull())?.offerToken
+            if (offerToken.isNullOrEmpty()) {
+                purchaseFinishedListener?.onIabPurchaseFinished(
+                    IabResult(
+                        BillingClient.BillingResponseCode.DEVELOPER_ERROR,
+                        "Missing subscription offer token"
+                    ),
+                    null
+                )
+                return
+            }
+            productDetailsParamsBuilder.setOfferToken(offerToken)
+        }
+        val purchaseParams = BillingFlowParams.newBuilder()
+            .setProductDetailsParamsList(listOf(productDetailsParamsBuilder.build()))
+            .build()
         playStoreBillingClient.launchBillingFlow(activity, purchaseParams)
     }
 
@@ -776,7 +881,11 @@ class BillingRepository :
                 connectToPlayBillingService()
             }
             else -> {
-                Log.i(LOG_TAG, billingResult.debugMessage + billingResult.responseCode)
+                Log.i(
+                    LOG_TAG,
+                    billingResult.debugMessage + billingResult.responseCode +
+                            " subResponseCode=${billingResult.onPurchasesUpdatedSubResponseCode}"
+                )
                 mPurchaseListener?.onIabPurchaseFinished(
                     IabResult(
                         billingResult.responseCode, "Problem purchashing " +

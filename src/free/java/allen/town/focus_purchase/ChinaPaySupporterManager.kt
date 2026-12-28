@@ -18,7 +18,7 @@ import androidx.fragment.app.FragmentActivity
 import com.alipay.demo.trade.model.TradeStatus
 import com.alipay.demo.trade.model.builder.AlipayTradeQueryRequestBuilder
 import com.android.billingclient.api.BillingClient
-import com.android.billingclient.api.SkuDetails
+import allen.town.focus_purchase.iap.SkuDetails
 import com.wyjson.router.GoRouter
 import rx.Observable
 import rx.Subscriber
@@ -40,7 +40,7 @@ class ChinaPaySupporterManager(val context: Context) : SupporterManager() {
                     GooglePayUtil.toGoogleSkuDetail
                         (
                         GoRouter.getInstance().getService(GooglePayService::class.java)!!.getMonthId(),
-                        BillingClient.SkuType.SUBS,
+                        BillingClient.ProductType.SUBS,
                         GoRouter.getInstance().getService(AliPayService::class.java)!!.getMonthPrice()
                     )
                 )
@@ -50,7 +50,7 @@ class ChinaPaySupporterManager(val context: Context) : SupporterManager() {
                     GooglePayUtil.toGoogleSkuDetail
                         (
                         GoRouter.getInstance().getService(GooglePayService::class.java)!!.getQuarterlyId(),
-                        BillingClient.SkuType.SUBS,
+                        BillingClient.ProductType.SUBS,
                         GoRouter.getInstance().getService(AliPayService::class.java)!!.getQuarterlyPrice()
                     )
                 )
@@ -60,7 +60,7 @@ class ChinaPaySupporterManager(val context: Context) : SupporterManager() {
                     GooglePayUtil.toGoogleSkuDetail
                         (
                         GoRouter.getInstance().getService(GooglePayService::class.java)!!.getYearlyId(),
-                        BillingClient.SkuType.SUBS,
+                        BillingClient.ProductType.SUBS,
                         GoRouter.getInstance().getService(AliPayService::class.java)!!.getYearlyPrice()
                     )
                 )

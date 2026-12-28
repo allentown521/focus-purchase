@@ -1,10 +1,10 @@
 package allen.town.focus_purchase.data.db
 
-import allen.town.focus_purchase.data.db.table.GooglePlaySkuDetailsTable
 import allen.town.focus_common.util.Timber
+import allen.town.focus_purchase.data.db.table.GooglePlaySkuDetailsTable
+import allen.town.focus_purchase.iap.SkuDetails
 import android.content.ContentValues
 import android.database.sqlite.SQLiteDatabase
-import com.android.billingclient.api.SkuDetails
 import com.squareup.sqlbrite.BriteDatabase
 
 class GooglePlaySkuDetails(val briteDb: BriteDatabase) {

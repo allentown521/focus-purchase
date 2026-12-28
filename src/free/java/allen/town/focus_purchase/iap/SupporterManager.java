@@ -6,10 +6,8 @@ import androidx.fragment.app.FragmentActivity;
 
 import com.android.billingclient.api.BillingClient;
 import com.android.billingclient.api.Purchase;
-import com.android.billingclient.api.PurchaseHistoryRecord;
-import com.android.billingclient.api.PurchaseHistoryResponseListener;
 import com.android.billingclient.api.PurchasesResponseListener;
-import com.android.billingclient.api.SkuDetails;
+import allen.town.focus_purchase.iap.SkuDetails;
 import com.wyjson.router.GoRouter;
 
 import java.util.List;

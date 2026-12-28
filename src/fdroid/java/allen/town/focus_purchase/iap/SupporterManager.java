@@ -3,7 +3,7 @@ package allen.town.focus_purchase.iap;
 
 import androidx.fragment.app.FragmentActivity;
 
-import com.android.billingclient.api.SkuDetails;
+import allen.town.focus_purchase.iap.SkuDetails;
 
 import java.util.List;
 

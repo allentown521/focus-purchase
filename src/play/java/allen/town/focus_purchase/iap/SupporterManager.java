@@ -6,19 +6,16 @@ import androidx.fragment.app.FragmentActivity;
 
 import com.android.billingclient.api.BillingClient;
 import com.android.billingclient.api.Purchase;
-import com.android.billingclient.api.PurchaseHistoryRecord;
-import com.android.billingclient.api.PurchaseHistoryResponseListener;
 import com.android.billingclient.api.PurchasesResponseListener;
-import com.android.billingclient.api.SkuDetails;
 import com.wyjson.router.GoRouter;
 
 import java.util.List;
 
 import allen.town.core.service.GooglePayService;
 import allen.town.core.service.PayService;
-import allen.town.focus_purchase.data.db.table.GooglePlayInAppTable;
 import allen.town.focus_common.util.Timber;
 import allen.town.focus_purchase.MyBaseApp;
+import allen.town.focus_purchase.data.db.table.GooglePlayInAppTable;
 import allen.town.focus_purchase.iap.util.IabException;
 import allen.town.focus_purchase.iap.util.IabResult;
 import rx.Observable;
@@ -305,12 +302,12 @@ public class SupporterManager {
             getAllPurchases((billingResult, supporterPurchaseList) -> {
                 for (Purchase supporterPurchase : supporterPurchaseList
                 ) {
-                    if (GoRouter.getInstance().getService(GooglePayService.class).getQuarterlyId().equals(supporterPurchase.getSkus().get(0))
-                            || GoRouter.getInstance().getService(GooglePayService.class).getYearlyId().equals(supporterPurchase.getSkus().get(0))
-                            || GoRouter.getInstance().getService(GooglePayService.class).getMonthId().equals(supporterPurchase.getSkus().get(0))
-                            || GoRouter.getInstance().getService(GooglePayService.class).getOldMonthId().equals(supporterPurchase.getSkus().get(0))
-                            || GoRouter.getInstance().getService(GooglePayService.class).getOldYearlyId().equals(supporterPurchase.getSkus().get(0))
-                            || GoRouter.getInstance().getService(GooglePayService.class).getOldQuarterlyId().equals(supporterPurchase.getSkus().get(0))
+                    if (GoRouter.getInstance().getService(GooglePayService.class).getQuarterlyId().equals(supporterPurchase.getProducts().get(0))
+                            || GoRouter.getInstance().getService(GooglePayService.class).getYearlyId().equals(supporterPurchase.getProducts().get(0))
+                            || GoRouter.getInstance().getService(GooglePayService.class).getMonthId().equals(supporterPurchase.getProducts().get(0))
+                            || GoRouter.getInstance().getService(GooglePayService.class).getOldMonthId().equals(supporterPurchase.getProducts().get(0))
+                            || GoRouter.getInstance().getService(GooglePayService.class).getOldYearlyId().equals(supporterPurchase.getProducts().get(0))
+                            || GoRouter.getInstance().getService(GooglePayService.class).getOldQuarterlyId().equals(supporterPurchase.getProducts().get(0))
                     ) {
                         if (supporterPurchase.getPurchaseState() == Purchase.PurchaseState.PURCHASED) {
                             if (supporterPurchase.isAcknowledged()) {
@@ -344,22 +341,17 @@ public class SupporterManager {
     }
 
     /**
-     * 恢复购买
-     * 网上说querySubPurchasesSync从GooglePlay的缓存中获取，在getAllPurchasesHistory的回调中调用它会刷新缓存，我也不知道有没有用
-     * 有个别用户反馈换手机后querySubPurchasesSync查询到是空，用户反馈日志此方式无效
+     * 恢复购买。
+     * PBL 9 已移除 queryPurchaseHistoryAsync，改为通过 queryPurchasesAsync 查询有效购买并刷新本地状态。
      */
     public void restorePurchase() {
-
-        getAllPurchasesHistory((billingResult, supporterPurchaseList) -> {
-            for (PurchaseHistoryRecord supporterPurchase : supporterPurchaseList
-            ) {
+        getAllPurchases((billingResult, supporterPurchaseList) -> {
+            for (Purchase supporterPurchase : supporterPurchaseList) {
                 Timber.d(supporterPurchase.toString());
             }
             isSupporter().subscribeOn(Schedulers.io()).observeOn(Schedulers.io())
                     .subscribe();
         });
-
-
     }
 
     /**
@@ -374,7 +366,7 @@ public class SupporterManager {
 
                 for (Purchase supporterPurchase : supporterPurchaseList
                 ) {
-                    if (GoRouter.getInstance().getService(GooglePayService.class).getRemoveAdsId().contains(supporterPurchase.getSkus().get(0))) {
+                    if (GoRouter.getInstance().getService(GooglePayService.class).getRemoveAdsId().contains(supporterPurchase.getProducts().get(0))) {
                         if (supporterPurchase.getPurchaseState() == Purchase.PurchaseState.PURCHASED) {
                             if (supporterPurchase.isAcknowledged()) {
                                 purchased[0] = true;
@@ -423,16 +415,6 @@ public class SupporterManager {
      */
     private void getAllInAppPurchases(PurchasesResponseListener purchasesResponseListener) {
         this.supporterHelper.queryInAppPurchasesSync(purchasesResponseListener);
-    }
-
-    /**
-     * 查询历史订阅
-     *
-     * @return
-     * @throws IabException
-     */
-    private void getAllPurchasesHistory(PurchaseHistoryResponseListener purchasesResponseListener) {
-        this.supporterHelper.querySubPurchasesHistorySync(purchasesResponseListener);
     }
 
 }
